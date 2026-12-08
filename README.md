@@ -41,21 +41,23 @@ func main() {
 
 | Variable                          | Description                                               | Default  |
 |-----------------------------------|-----------------------------------------------------------|----------|
-| `JWT_SIGNING_METHOD`              | Signing algorithm (e.g. `HS256`, `EdDSA`)                 | —        |
+| `JWT_ISSUER_SERVER`               | Value of the `iss` claim; tokens with another `iss` are rejected | `http://localhost:8080` |
+| `JWT_SIGNING_METHOD`              | Signing algorithm (e.g. `HS256`, `EdDSA`); only this one is accepted | `HS256`  |
 | `JWT_SECRET_KEY`                  | HMAC: shared secret. Asymmetric: PEM-encoded private key  | —        |
 | `JWT_PUBLIC_KEY`                  | Asymmetric only: PEM-encoded public key                   | —        |
 | `JWT_ACCESS_TOKEN_TTL`            | Access token TTL in minutes                               | `30`     |
 | `JWT_REFRESH_TOKEN_TTL`           | Refresh token TTL in minutes                              | `10080`  |
-| `JWT_BLACKLIST_DRIVER`            | Blacklist driver: `redis` or `memory`                     | —        |
+| `JWT_BLACKLIST_DRIVER`            | Blacklist driver: `redis` or `memory`; leave empty for a custom driver | —        |
 | `JWT_REDIS_HOST`                  | Redis host (required when driver is `redis`)              | —        |
 | `JWT_REDIS_PORT`                  | Redis port (required when driver is `redis`)              | —        |
 | `JWT_REDIS_PASSWORD`              | Redis password                                            | —        |
-| `JWT_REDIS_DB`                    | Redis database index                                      | —        |
-| `JWT_BLACKLIST_INCIDENT_TIME_KEY` | Key used to store the incident timestamp in blacklist     | —        |
+| `JWT_REDIS_DB`                    | Redis database index                                      | `0`      |
+| `JWT_BLACKLIST_INCIDENT_TIME_KEY` | Key used to store the incident timestamp in blacklist     | `jwt_incident` |
 
 ### .env Template
 
 ```bash
+JWT_ISSUER_SERVER=https://auth.example.com
 JWT_SIGNING_METHOD=HS256
 JWT_SECRET_KEY=your-secret-key
 JWT_PUBLIC_KEY=
@@ -187,13 +189,17 @@ func (u *User) GetSubjectKey() string {
 ```go
 user := &User{ID: "1", Name: "Alice"}
 
+// The access and refresh token reference each other: each one's jti is the other's pti.
+accessJTI, refreshJTI := uuid.NewString(), uuid.NewString()
+
 // Generate an access token
 tokenString, accessTokenVerifier, err := gofortify.Encode(
     user,                      // Subject
     gofortify.AccessToken,     // token type
     true,                      // iuc: true = cookie bound (enables ATV binding)
-    "my-service",              // iss: issuer
     "Mozilla/5.0 ...",         // iua: issued user agent
+    accessJTI,                 // jti: this token's identifier
+    refreshJTI,                // pti: pair token's identifier
 )
 
 // Generate a refresh token
@@ -201,10 +207,13 @@ refreshString, _, err := gofortify.Encode(
     user,
     gofortify.RefreshToken,
     false,
-    "my-service",
     "Mozilla/5.0 ...",
+    refreshJTI,
+    accessJTI,
 )
 ```
+
+The issuer (`iss`) comes from `JWT_ISSUER_SERVER`. `jti` and `pti` must not be empty (`ErrEmptyTokenIdentifier`); `uuid` here is `github.com/google/uuid`.
 
 `Encode` returns:
 - `tokenString` — the signed JWT string
