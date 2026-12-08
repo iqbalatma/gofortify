@@ -240,7 +240,7 @@ if err != nil {
 
 ### Revoke a Token
 
-Adds the token's JTI to the Redis blacklist with a TTL equal to the remaining token lifetime.
+Blacklists the token's JTI for its remaining lifetime, and its pair token (PTI) for the longest configured token lifetime. Revoking an access token therefore also revokes its refresh token, and vice versa.
 
 ```go
 token := "Bearer eyJ..."
@@ -291,7 +291,8 @@ payload, err := gofortify.Decode(tokenString)
 
 - **Incident time**: When the incident key is missing from the blacklist (first use, Redis flush, memory driver restart), gofortify records the current time as the incident time. Any token issued before it is rejected — a global revocation mechanism for when the blacklist was lost. A failed read from the store never overwrites the incident time; requests fail with `ErrBlacklistUnavailable` instead.
 - **ATV (Access Token Verifier)**: When `iuc` is `true`, a SHA-256 hash of a random verifier is embedded in the token and the raw value must be supplied via a separate `HttpOnly` cookie. This mitigates token theft from JavaScript.
-- **Blacklist TTL**: Revoked token JTIs are stored with a TTL equal to the remaining token lifetime — the blacklist stays self-cleaning.
+- **Blacklist TTL**: Revoked token JTIs are stored with a TTL equal to the remaining token lifetime, and pair tokens (PTI) with the longest configured token lifetime — the blacklist stays self-cleaning.
+- **Strict decoding**: Only the configured `JWT_SIGNING_METHOD` is accepted, `iss` must equal `JWT_ISSUER_SERVER`, and `exp` is required. Changing `JWT_ISSUER_SERVER` invalidates every token issued under the old value.
 - **Asymmetric keys**: For `RS*`, `PS*`, `ES*`, `EdDSA` — `JWT_SECRET_KEY` must be a PEM-encoded private key, `JWT_PUBLIC_KEY` must be a PEM-encoded public key. Never expose the private key to other services — only share the public key.
 - **Memory blacklist**: Does not persist across restarts. All revoked tokens are forgotten on app restart. Use Redis in production.
 

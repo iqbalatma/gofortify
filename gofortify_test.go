@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 )
 
 type testUser struct{ id string }
@@ -254,5 +256,66 @@ func BenchmarkValidateAccessToken(b *testing.B) {
 		if _, err := ValidateAccessToken(&tok, &atv); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestDecodeRejectsOtherAlgorithm(t *testing.T) {
+	setup(t)
+	if _, _, err := Encode(testUser{id: "42"}, RefreshToken, false, "ua", "j", "p"); err != nil {
+		t.Fatal(err)
+	}
+	// same secret, same family, different algorithm
+	claims := (&Payload{ISS: Config.IssuerServer, IAT: time.Now().Unix(), EXP: time.Now().Add(time.Hour).Unix(),
+		JTI: "j", PTI: "p", SUB: "42", TYPE: RefreshToken}).ToMapClaims()
+	forged, err := jwt.NewWithClaims(jwt.SigningMethodHS512, claims).SignedString([]byte(Config.JWTSecretKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Decode(forged); !errors.Is(err, jwt.ErrTokenSignatureInvalid) {
+		t.Errorf("HS512 token accepted with HS256 config: err = %v", err)
+	}
+}
+
+func TestDecodeRejectsOtherIssuer(t *testing.T) {
+	setup(t)
+	_, _, refresh := issuePair(t)
+	Config.IssuerServer = "http://other-service"
+	if _, err := Decode(refresh); !errors.Is(err, jwt.ErrTokenInvalidIssuer) {
+		t.Errorf("foreign issuer: err = %v, want ErrTokenInvalidIssuer", err)
+	}
+}
+
+func TestRevokeAccessTokenRevokesRefreshToken(t *testing.T) {
+	bl := setup(t)
+	access, _, refresh := issuePair(t)
+
+	tok := access
+	if _, err := Revoke(&tok); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	tok = refresh
+	if _, err := ValidateRefreshToken(&tok); !errors.Is(err, ErrExpiredToken) {
+		t.Errorf("refresh after access revoke: err = %v, want ErrExpiredToken", err)
+	}
+
+	// the refresh token must stay blocked for its whole lifetime, not the access token's 30 min
+	entry := bl.MemoryBlacklist.store["refresh-jti"]
+	minUntil := time.Now().Add(time.Duration(Config.RefreshTokenTTL)*time.Minute - time.Minute)
+	if entry.expiresAt.Before(minUntil) {
+		t.Errorf("pair token blacklisted until %v, want at least %v", entry.expiresAt, minUntil)
+	}
+}
+
+func TestRevokeRefreshTokenRevokesAccessToken(t *testing.T) {
+	setup(t)
+	access, atv, refresh := issuePair(t)
+
+	tok := refresh
+	if _, err := Revoke(&tok); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	tok = access
+	if _, err := ValidateAccessToken(&tok, &atv); !errors.Is(err, ErrExpiredToken) {
+		t.Errorf("access after refresh revoke: err = %v, want ErrExpiredToken", err)
 	}
 }

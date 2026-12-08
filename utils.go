@@ -65,6 +65,10 @@ func BlacklistToken(payload *Payload) error {
 	return AddBlacklistToken(payload.JTI, time.Until(time.Unix(payload.EXP, 0)))
 }
 
+// BlacklistTokenAndPairToken blacklists the token and its pair token (PTI).
+// The pair's expiry is not known here, so the PTI is kept for the longest token
+// lifetime: revoking a short-lived access token must also block its refresh token
+// for the refresh token's whole lifetime, not just the access token's.
 func BlacklistTokenAndPairToken(payload *Payload) error {
 	if err := BlacklistToken(payload); err != nil {
 		return err
@@ -72,5 +76,9 @@ func BlacklistTokenAndPairToken(payload *Payload) error {
 	if payload.PTI == "" {
 		return nil
 	}
-	return AddBlacklistToken(payload.PTI, time.Until(time.Unix(payload.EXP, 0)))
+	return AddBlacklistToken(payload.PTI, maxTokenTTL())
+}
+
+func maxTokenTTL() time.Duration {
+	return time.Duration(max(Config.AccessTokenTTL, Config.RefreshTokenTTL)) * time.Minute
 }
