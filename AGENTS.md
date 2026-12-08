@@ -14,6 +14,12 @@ It does **not** provide HTTP middleware, cookie handling, CSRF protection, rate 
 
 ## Using gofortify in an application
 
+Import path (v2 and later):
+
+```go
+import "github.com/iqbalatma/gofortify/v2" // package name: gofortify
+```
+
 ### 1. Configure once at startup
 
 Configuration comes only from environment variables, read once by `LoadJWTConfig()` (a process-wide singleton; later calls return the first call's result). Always check the error.
@@ -142,7 +148,7 @@ Return a non-nil error from `Get` **only** when the store could not be read. Ret
 
 ## Working on this repository
 
-- Go module `github.com/iqbalatma/gofortify`, single package at the repo root; `cmd/main.go` is a runnable example (`go run ./cmd`, memory driver, EdDSA).
+- Go module `github.com/iqbalatma/gofortify/v2` (v2 uses the `/v2` import path), single package at the repo root; `cmd/main.go` is a runnable example (`go run ./cmd`, memory driver, EdDSA).
 - Before finishing a change, run:
   ```bash
   gofmt -l .

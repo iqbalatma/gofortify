@@ -1,4 +1,4 @@
-module github.com/iqbalatma/gofortify
+module github.com/iqbalatma/gofortify/v2
 
 go 1.24.0
 

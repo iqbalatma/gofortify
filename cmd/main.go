@@ -9,7 +9,7 @@ import (
 	"os"
 
 	"github.com/google/uuid"
-	gofortify "github.com/iqbalatma/gofortify"
+	gofortify "github.com/iqbalatma/gofortify/v2"
 )
 
 type User struct {

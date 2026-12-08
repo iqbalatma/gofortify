@@ -19,7 +19,7 @@ A Go library for JWT-based authentication with access/refresh token management, 
 ## Installation
 
 ```bash
-go get github.com/iqbalatma/gofortify
+go get github.com/iqbalatma/gofortify/v2
 ```
 
 ## Configuration
@@ -27,7 +27,7 @@ go get github.com/iqbalatma/gofortify
 gofortify reads its configuration from environment variables. Call `LoadJWTConfig()` once at startup — it automatically sets up the blacklist driver based on `JWT_BLACKLIST_DRIVER`. It returns an error for an unknown driver, an invalid `JWT_REDIS_DB`, or an unreachable Redis.
 
 ```go
-import gofortify "github.com/iqbalatma/gofortify"
+import gofortify "github.com/iqbalatma/gofortify/v2"
 
 func main() {
     if err := gofortify.LoadJWTConfig(); err != nil {
@@ -172,7 +172,7 @@ Set `JWT_SIGNING_METHOD` to one of the values below.
 Your user/entity struct must implement the `Subject` interface so gofortify knows what to embed as the token subject (`sub` claim).
 
 ```go
-import gofortify "github.com/iqbalatma/gofortify"
+import gofortify "github.com/iqbalatma/gofortify/v2"
 
 type User struct {
     ID   string
