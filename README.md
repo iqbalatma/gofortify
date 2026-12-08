@@ -24,13 +24,15 @@ go get github.com/iqbalatma/gofortify
 
 ## Configuration
 
-gofortify reads its configuration from environment variables. Call `LoadJWTConfig()` once at startup — it automatically sets up the blacklist driver based on `JWT_BLACKLIST_DRIVER`.
+gofortify reads its configuration from environment variables. Call `LoadJWTConfig()` once at startup — it automatically sets up the blacklist driver based on `JWT_BLACKLIST_DRIVER`. It returns an error for an unknown driver, an invalid `JWT_REDIS_DB`, or an unreachable Redis.
 
 ```go
 import gofortify "github.com/iqbalatma/gofortify"
 
 func main() {
-    gofortify.LoadJWTConfig()
+    if err := gofortify.LoadJWTConfig(); err != nil {
+        log.Fatal(err)
+    }
     // ...
 }
 ```
@@ -92,11 +94,13 @@ gofortify.SetBlacklist(myCustomBlacklist{})
 
 ```go
 type Blacklist interface {
-    Get(key string) any
-    Set(key string, value any, expired time.Duration)
-    Delete(key string)
+    Get(key string) (any, error) // (nil, nil) when the key does not exist
+    Set(key string, value any, expired time.Duration) error
+    Delete(key string) error
 }
 ```
+
+`Get` must return a non-nil error only when the store could not be read. A missing key starts a new incident; a failed read does not.
 
 ### Supported Signing Methods
 
@@ -268,7 +272,7 @@ payload, err := gofortify.Decode(tokenString)
 | `iua`  | IUA   | Issued user agent                                |
 | `iuc`  | IUC   | Is using cookie (enables ATV check)              |
 | `type` | TYPE  | Token type: `access_token` or `refresh_token`    |
-| `atv`  | ATV   | Access token verifier (bcrypt hash, access only) |
+| `atv`  | ATV   | Access token verifier (SHA-256, access only)     |
 
 ## Errors
 
@@ -279,11 +283,14 @@ payload, err := gofortify.Decode(tokenString)
 | `ErrMissingRequiredAccessTokenVerifierCookie`  | `iuc` is true but no ATV cookie was provided               |
 | `ErrInvalidAccessTokenVerifier`                | ATV cookie value does not match the token's ATV claim      |
 | `ErrJWTSubjectNotFound`                        | Subject could not be resolved                              |
+| `ErrBlacklistUnavailable`                      | Blacklist store could not be read or written (fails closed) |
+| `ErrBlacklistNotConfigured`                    | No blacklist driver set and `SetBlacklist` was not called  |
+| `ErrEmptyTokenIdentifier`                      | `Encode` was called with an empty `jti` or `pti`           |
 
 ## Security Notes
 
-- **Incident time**: On startup, gofortify sets an incident timestamp in the blacklist. Any token issued before this time is rejected — provides a global revocation mechanism when the blacklist was unavailable.
-- **ATV (Access Token Verifier)**: When `iuc` is `true`, a bcrypt-hashed verifier is embedded in the token and the raw value must be supplied via a separate `HttpOnly` cookie. This mitigates token theft from JavaScript.
+- **Incident time**: When the incident key is missing from the blacklist (first use, Redis flush, memory driver restart), gofortify records the current time as the incident time. Any token issued before it is rejected — a global revocation mechanism for when the blacklist was lost. A failed read from the store never overwrites the incident time; requests fail with `ErrBlacklistUnavailable` instead.
+- **ATV (Access Token Verifier)**: When `iuc` is `true`, a SHA-256 hash of a random verifier is embedded in the token and the raw value must be supplied via a separate `HttpOnly` cookie. This mitigates token theft from JavaScript.
 - **Blacklist TTL**: Revoked token JTIs are stored with a TTL equal to the remaining token lifetime — the blacklist stays self-cleaning.
 - **Asymmetric keys**: For `RS*`, `PS*`, `ES*`, `EdDSA` — `JWT_SECRET_KEY` must be a PEM-encoded private key, `JWT_PUBLIC_KEY` must be a PEM-encoded public key. Never expose the private key to other services — only share the public key.
 - **Memory blacklist**: Does not persist across restarts. All revoked tokens are forgotten on app restart. Use Redis in production.

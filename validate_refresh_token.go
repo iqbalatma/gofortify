@@ -1,53 +1,61 @@
 package gofortify
 
 import (
+	"fmt"
 	"time"
 )
 
 func ValidateRefreshToken(jwtToken *string) (*Payload, error) {
 	RemoveBearer(jwtToken)
 	payload, err := Decode(*jwtToken)
-
 	if err != nil {
 		return nil, err
 	}
 
-	ttlBasedOnExpiredAt := time.Until(time.Unix(payload.EXP, 0))
+	if err := validateStoredState(payload, RefreshToken); err != nil {
+		return nil, err
+	}
 
+	return payload, nil
+}
+
+// validateStoredState runs the checks shared by access and refresh tokens:
+// incident time, token type, expiry and blacklist.
+// When the blacklist cannot be read it fails closed with ErrBlacklistUnavailable.
+func validateStoredState(payload *Payload, expectedType TokenType) error {
 	incidentTime, err := GetIncidentTime()
-
-	//if not nil, it's mean incident time is not set, could be redis is broken, blacklist all jwt before this incident
 	if err != nil {
-		GetBlacklist().Set(payload.JTI, true, ttlBasedOnExpiredAt)
-		GetBlacklist().Set(payload.PTI, true, ttlBasedOnExpiredAt)
-		return nil, ErrExpiredToken
+		return err
 	}
 
 	//it's mean this token is created before incident time, could be it's actually on blacklist but the list is gone
 	//so blacklist all token that created before incident time
 	if payload.IAT < incidentTime {
-		GetBlacklist().Set(payload.JTI, true, ttlBasedOnExpiredAt)
-		GetBlacklist().Set(payload.PTI, true, ttlBasedOnExpiredAt)
-		return nil, ErrExpiredToken
+		// best effort: the token is rejected whether or not this write succeeds
+		_ = BlacklistTokenAndPairToken(payload)
+		return ErrExpiredToken
 	}
 
-	// check token type, make sure this is access token
-	if payload.TYPE != RefreshToken {
-		return nil, ErrInvalidTokenType
+	if payload.TYPE != expectedType {
+		return ErrInvalidTokenType
 	}
 
-	//if now greater than exp, mean it's already expired
+	//if now greater than exp, mean it's already expired, no need to check blacklist
 	if time.Now().Unix() > payload.EXP {
-		return nil, ErrExpiredToken
+		return ErrExpiredToken
 	}
 
-	//check is on blacklist
-	jti := GetBlacklist().Get(payload.JTI)
-
-	//when jti is on blacklist
-	if jti != nil {
-		return nil, ErrExpiredToken
+	bl, err := getBlacklist()
+	if err != nil {
+		return err
+	}
+	revoked, err := bl.Get(payload.JTI)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBlacklistUnavailable, err)
+	}
+	if revoked != nil {
+		return ErrExpiredToken
 	}
 
-	return payload, nil
+	return nil
 }

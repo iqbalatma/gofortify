@@ -1,11 +1,13 @@
 package gofortify
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
-	"golang.org/x/crypto/bcrypt"
 )
 
 func getDefaultPayload() *Payload {
@@ -32,18 +34,22 @@ func Encode(
 	jti string,
 	pti string,
 ) (string, string, error) {
+	if jti == "" || pti == "" {
+		return "", "", ErrEmptyTokenIdentifier
+	}
+
 	key, err := GetSigningKey()
 	if err != nil {
 		return "", "", err
 	}
 
-	payload := getDefaultPayload()
-	incidentTime, incidentErr := GetIncidentTime()
-	if incidentErr != nil { //it's mean incident time is not set or wrong form, then it will set at this time
-		payload.EXP = incidentTime
-		payload.NBF = incidentTime
-		payload.IAT = incidentTime
+	// make sure the incident time exists before issuing, so this token is not
+	// rejected later by an incident started after it was signed
+	if _, err := GetIncidentTime(); err != nil {
+		return "", "", err
 	}
+
+	payload := getDefaultPayload()
 	payload.TYPE = tokenType
 	payload.SUB = subject.GetSubjectKey()
 	payload.IUA = iua
@@ -80,14 +86,22 @@ func addTTL(payload *Payload) {
 func addATV(payload *Payload) (string, error) {
 	if payload.TYPE == AccessToken {
 		var atv = uuid.New().String()
-		bytes, err := bcrypt.GenerateFromPassword([]byte(atv), bcrypt.DefaultCost)
-		if err != nil {
-			return "", err
-		}
-		payload.ATV = string(bytes)
+		payload.ATV = hashATV(atv)
 
 		return atv, nil
 	}
 
 	return "", nil
+}
+
+// hashATV hashes the access token verifier with SHA-256.
+// The verifier is a random UUID (122 bits of entropy), so a slow password hash
+// such as bcrypt adds no security and costs ~50-100ms of CPU per request.
+func hashATV(atv string) string {
+	sum := sha256.Sum256([]byte(atv))
+	return hex.EncodeToString(sum[:])
+}
+
+func verifyATV(hashed string, atv string) bool {
+	return subtle.ConstantTimeCompare([]byte(hashATV(atv)), []byte(hashed)) == 1
 }

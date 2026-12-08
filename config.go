@@ -1,6 +1,7 @@
 package gofortify
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -27,56 +28,74 @@ type JWTConfig struct {
 var (
 	Config     *JWTConfig
 	configOnce sync.Once
+	configErr  error
 )
 
-func LoadJWTConfig() {
+// LoadJWTConfig reads the configuration from environment variables and sets up the
+// blacklist driver. It runs once; later calls return the first call's error.
+// An empty JWT_BLACKLIST_DRIVER is allowed when a custom driver is registered with SetBlacklist.
+func LoadJWTConfig() error {
 	configOnce.Do(func() {
-		accessTokenTTL, err := strconv.Atoi(os.Getenv("JWT_ACCESS_TOKEN_TTL"))
-		if err != nil {
-			accessTokenTTL = 30
-		}
+		Config = configFromEnv()
 
-		refreshTokenTTL, err := strconv.Atoi(os.Getenv("JWT_REFRESH_TOKEN_TTL"))
-		if err != nil {
-			refreshTokenTTL = 10080
-		}
-
-		issuerServer := os.Getenv("JWT_ISSUER_SERVER")
-		if issuerServer == "" {
-			issuerServer = "http://localhost:8080"
-		}
-
-		signingMethod := os.Getenv("JWT_SIGNING_METHOD")
-		if signingMethod == "" {
-			signingMethod = "HS256"
-		}
-
-		incidentKey := os.Getenv("JWT_BLACKLIST_INCIDENT_TIME_KEY")
-		if incidentKey == "" {
-			incidentKey = "jwt_incident"
-		}
-		Config = &JWTConfig{
-			IssuerServer:    issuerServer,
-			SigningMethod:   signingMethod,
-			JWTSecretKey:    os.Getenv("JWT_SECRET_KEY"),
-			JWTPublicKey:    os.Getenv("JWT_PUBLIC_KEY"),
-			AccessTokenTTL:  accessTokenTTL,
-			RefreshTokenTTL: refreshTokenTTL,
-			RedisHost:       os.Getenv("JWT_REDIS_HOST"),
-			RedisPort:       os.Getenv("JWT_REDIS_PORT"),
-			RedisPassword:   os.Getenv("JWT_REDIS_PASSWORD"),
-			RedisDatabase:   os.Getenv("JWT_REDIS_DB"),
-			IncidentKey:     os.Getenv("JWT_BLACKLIST_INCIDENT_TIME_KEY"),
-			BlacklistDriver: BlacklistDriver(os.Getenv("JWT_BLACKLIST_DRIVER")),
-		}
-
-		if Config.BlacklistDriver == BlacklistDriverRedis {
-			ConnectRedis()
+		switch Config.BlacklistDriver {
+		case BlacklistDriverRedis:
+			if err := ConnectRedis(); err != nil {
+				configErr = err
+				return
+			}
 			SetBlacklist(NewRedisBlacklist(RDB))
-		} else if Config.BlacklistDriver == BlacklistDriverMemory {
+		case BlacklistDriverMemory:
 			SetBlacklist(NewMemoryBlacklist())
+		case "":
+		default:
+			configErr = fmt.Errorf("gofortify: unknown JWT_BLACKLIST_DRIVER %q, use %q or %q",
+				Config.BlacklistDriver, BlacklistDriverRedis, BlacklistDriverMemory)
 		}
 	})
+	return configErr
+}
+
+func configFromEnv() *JWTConfig {
+	accessTokenTTL, err := strconv.Atoi(os.Getenv("JWT_ACCESS_TOKEN_TTL"))
+	if err != nil {
+		accessTokenTTL = 30
+	}
+
+	refreshTokenTTL, err := strconv.Atoi(os.Getenv("JWT_REFRESH_TOKEN_TTL"))
+	if err != nil {
+		refreshTokenTTL = 10080
+	}
+
+	issuerServer := os.Getenv("JWT_ISSUER_SERVER")
+	if issuerServer == "" {
+		issuerServer = "http://localhost:8080"
+	}
+
+	signingMethod := os.Getenv("JWT_SIGNING_METHOD")
+	if signingMethod == "" {
+		signingMethod = "HS256"
+	}
+
+	incidentKey := os.Getenv("JWT_BLACKLIST_INCIDENT_TIME_KEY")
+	if incidentKey == "" {
+		incidentKey = "jwt_incident"
+	}
+
+	return &JWTConfig{
+		IssuerServer:    issuerServer,
+		SigningMethod:   signingMethod,
+		JWTSecretKey:    os.Getenv("JWT_SECRET_KEY"),
+		JWTPublicKey:    os.Getenv("JWT_PUBLIC_KEY"),
+		AccessTokenTTL:  accessTokenTTL,
+		RefreshTokenTTL: refreshTokenTTL,
+		RedisHost:       os.Getenv("JWT_REDIS_HOST"),
+		RedisPort:       os.Getenv("JWT_REDIS_PORT"),
+		RedisPassword:   os.Getenv("JWT_REDIS_PASSWORD"),
+		RedisDatabase:   os.Getenv("JWT_REDIS_DB"),
+		IncidentKey:     incidentKey,
+		BlacklistDriver: BlacklistDriver(os.Getenv("JWT_BLACKLIST_DRIVER")),
+	}
 }
 
 func getAvailableSigningMethods() map[string]jwt.SigningMethod {

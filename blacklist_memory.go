@@ -15,22 +15,22 @@ type MemoryBlacklist struct {
 	rwm   sync.RWMutex
 }
 
-func (mb *MemoryBlacklist) Get(key string) any {
+func (mb *MemoryBlacklist) Get(key string) (any, error) {
 	mb.rwm.RLock()
 	defer mb.rwm.RUnlock()
 
 	entry, oke := mb.store[key]
 	if !oke {
-		return nil
+		return nil, nil
 	}
 
 	if !entry.noExpires && time.Now().After(entry.expiresAt) {
-		return nil
+		return nil, nil
 	}
-	return entry.value
+	return entry.value, nil
 }
 
-func (mb *MemoryBlacklist) Set(key string, value any, expired time.Duration) {
+func (mb *MemoryBlacklist) Set(key string, value any, expired time.Duration) error {
 	mb.rwm.Lock()
 	defer mb.rwm.Unlock()
 	mb.store[key] = memoryBlacklistEntry{
@@ -38,12 +38,14 @@ func (mb *MemoryBlacklist) Set(key string, value any, expired time.Duration) {
 		expiresAt: time.Now().Add(expired),
 		noExpires: expired == 0,
 	}
+	return nil
 }
 
-func (mb *MemoryBlacklist) Delete(key string) {
+func (mb *MemoryBlacklist) Delete(key string) error {
 	mb.rwm.Lock()
 	defer mb.rwm.Unlock()
 	delete(mb.store, key)
+	return nil
 }
 
 func (mb *MemoryBlacklist) startCleanup(interval time.Duration) {

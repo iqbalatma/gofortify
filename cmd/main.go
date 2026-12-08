@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/google/uuid"
 	gofortify "github.com/iqbalatma/gofortify"
 )
 
@@ -52,12 +53,18 @@ func main() {
 	os.Setenv("JWT_BLACKLIST_INCIDENT_TIME_KEY", "gofortify:incident")
 	os.Setenv("JWT_BLACKLIST_DRIVER", "memory")
 
-	gofortify.LoadJWTConfig()
+	if err := gofortify.LoadJWTConfig(); err != nil {
+		fmt.Println("Error:", err)
+		return
+	}
 	user := &User{ID: "1", Name: "Alice"}
+
+	// access and refresh token reference each other through jti/pti
+	accessJTI, refreshJTI := uuid.NewString(), uuid.NewString()
 
 	// ── Encode access token ──────────────────────────────────────────────────
 	fmt.Println("=== Encode Access Token ===")
-	accessToken, atv, err := gofortify.Encode(user, gofortify.AccessToken, true, "my-service", "Mozilla/5.0")
+	accessToken, atv, err := gofortify.Encode(user, gofortify.AccessToken, true, "Mozilla/5.0", accessJTI, refreshJTI)
 	if err != nil {
 		fmt.Println("Error:", err)
 		return
@@ -67,7 +74,7 @@ func main() {
 
 	// ── Encode refresh token ─────────────────────────────────────────────────
 	fmt.Println("\n=== Encode Refresh Token ===")
-	refreshToken, _, err := gofortify.Encode(user, gofortify.RefreshToken, false, "my-service", "Mozilla/5.0")
+	refreshToken, _, err := gofortify.Encode(user, gofortify.RefreshToken, false, "Mozilla/5.0", refreshJTI, accessJTI)
 	if err != nil {
 		fmt.Println("Error:", err)
 		return

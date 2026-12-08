@@ -13,22 +13,23 @@ type RedisBlacklist struct {
 	Context     context.Context
 }
 
-func (rb *RedisBlacklist) Get(key string) any {
+func (rb *RedisBlacklist) Get(key string) (any, error) {
 	val, err := rb.RedisClient.Get(rb.Context, key).Result()
 	if errors.Is(err, redis.Nil) {
-		return nil
-	} else if err != nil {
-		return nil
+		return nil, nil
 	}
-	return val
+	if err != nil {
+		return nil, err
+	}
+	return val, nil
 }
 
-func (rb *RedisBlacklist) Set(key string, value any, expired time.Duration) {
-	rb.RedisClient.Set(rb.Context, key, value, expired)
+func (rb *RedisBlacklist) Set(key string, value any, expired time.Duration) error {
+	return rb.RedisClient.Set(rb.Context, key, value, expired).Err()
 }
 
-func (rb *RedisBlacklist) Delete(key string) {
-	rb.RedisClient.Del(rb.Context, key)
+func (rb *RedisBlacklist) Delete(key string) error {
+	return rb.RedisClient.Del(rb.Context, key).Err()
 }
 
 func NewRedisBlacklist(RedisClient *redis.Client) *RedisBlacklist {

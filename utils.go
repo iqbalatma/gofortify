@@ -1,11 +1,14 @@
 package gofortify
 
 import (
-	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// nowFunc is the clock used for the incident time; replaced in tests.
+var nowFunc = time.Now
 
 func RemoveBearer(token *string) {
 	*token = strings.TrimSpace(*token)
@@ -15,45 +18,59 @@ func RemoveBearer(token *string) {
 	}
 }
 
+// GetIncidentTime returns the incident timestamp; tokens issued before it are rejected.
+//
+// When the key is missing (blacklist wiped or restarted) or holds a malformed value,
+// a new incident is started at the current time. When the blacklist cannot be read,
+// it returns ErrBlacklistUnavailable and never overwrites the stored incident time:
+// a transient read error must not log out every user.
 func GetIncidentTime() (int64, error) {
-	incidentTime := GetBlacklist().Get(Config.IncidentKey)
-	now := time.Now().Unix()
-
-	//it's mean incident time is not set
-	if incidentTime == nil {
-		GetBlacklist().Set(Config.IncidentKey, now, 0)
-		return now, errors.New("incident time not set")
+	bl, err := getBlacklist()
+	if err != nil {
+		return 0, err
 	}
 
-	incidentTimeUnix, ok := incidentTime.(int64)
-	if !ok {
-		incidentTimeUnixString, ok := incidentTime.(string)
-		if !ok {
-			GetBlacklist().Delete(Config.IncidentKey)
-			GetBlacklist().Set(Config.IncidentKey, now, 0)
-			return now, errors.New("incident time is not int64")
-		}
-
-		incidentTimeUnix, err := strconv.ParseInt(incidentTimeUnixString, 10, 64)
-		if err != nil {
-			GetBlacklist().Delete(Config.IncidentKey)
-			GetBlacklist().Set(Config.IncidentKey, now, 0)
-			return now, errors.New("failed to parse incident time")
-		}
-
-		return incidentTimeUnix, nil
+	value, err := bl.Get(Config.IncidentKey)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %w", ErrBlacklistUnavailable, err)
 	}
 
-	return incidentTimeUnix, nil
+	if value != nil {
+		if incidentTime, ok := parseIncidentTime(value); ok {
+			return incidentTime, nil
+		}
+	}
+
+	now := nowFunc().Unix()
+	if err := bl.Set(Config.IncidentKey, now, 0); err != nil {
+		return 0, fmt.Errorf("%w: %w", ErrBlacklistUnavailable, err)
+	}
+	return now, nil
 }
 
-func BlacklistToken(payload *Payload) {
-	ttl := time.Until(time.Unix(payload.EXP, 0))
-	GetBlacklist().Set(payload.JTI, true, ttl)
+// parseIncidentTime accepts int64 (memory driver) and decimal strings (redis driver).
+func parseIncidentTime(value any) (int64, bool) {
+	switch v := value.(type) {
+	case int64:
+		return v, true
+	case string:
+		parsed, err := strconv.ParseInt(v, 10, 64)
+		return parsed, err == nil
+	default:
+		return 0, false
+	}
 }
 
-func BlacklistTokenAndPairToken(payload *Payload) {
-	ttl := time.Until(time.Unix(payload.EXP, 0))
-	GetBlacklist().Set(payload.JTI, true, ttl)
-	GetBlacklist().Set(payload.PTI, true, ttl)
+func BlacklistToken(payload *Payload) error {
+	return AddBlacklistToken(payload.JTI, time.Until(time.Unix(payload.EXP, 0)))
+}
+
+func BlacklistTokenAndPairToken(payload *Payload) error {
+	if err := BlacklistToken(payload); err != nil {
+		return err
+	}
+	if payload.PTI == "" {
+		return nil
+	}
+	return AddBlacklistToken(payload.PTI, time.Until(time.Unix(payload.EXP, 0)))
 }

@@ -7,3 +7,6 @@ var ErrMissingRequiredAccessTokenVerifierCookie = errors.New("missing required a
 var ErrExpiredToken = errors.New("your token is expired")
 var ErrInvalidAccessTokenVerifier = errors.New("invalid access token verifier cookie")
 var ErrJWTSubjectNotFound = errors.New("subject not found")
+var ErrBlacklistNotConfigured = errors.New("gofortify: blacklist is not configured, set JWT_BLACKLIST_DRIVER or call SetBlacklist")
+var ErrBlacklistUnavailable = errors.New("gofortify: blacklist store is unavailable")
+var ErrEmptyTokenIdentifier = errors.New("gofortify: jti and pti must not be empty")
