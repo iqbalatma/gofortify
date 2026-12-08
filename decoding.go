@@ -5,6 +5,10 @@ import (
 )
 
 func Decode(jwtString string) (*Payload, error) {
+	if Config == nil {
+		return nil, ErrConfigNotLoaded
+	}
+
 	payload := &Payload{}
 	// pin the algorithm to the configured one and require our own issuer, so a token
 	// signed with another algorithm of the same key family, or by another issuer

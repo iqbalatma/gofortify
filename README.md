@@ -295,6 +295,7 @@ payload, err := gofortify.Decode(tokenString)
 | `ErrBlacklistUnavailable`                      | Blacklist store could not be read or written (fails closed) |
 | `ErrBlacklistNotConfigured`                    | No blacklist driver set and `SetBlacklist` was not called  |
 | `ErrEmptyTokenIdentifier`                      | `Encode` was called with an empty `jti` or `pti`           |
+| `ErrConfigNotLoaded`                           | `LoadJWTConfig` was not called (or `Config` is nil)        |
 
 ## Security Notes
 

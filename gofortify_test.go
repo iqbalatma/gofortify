@@ -319,3 +319,22 @@ func TestRevokeRefreshTokenRevokesAccessToken(t *testing.T) {
 		t.Errorf("access after refresh revoke: err = %v, want ErrExpiredToken", err)
 	}
 }
+
+// Decode used to read Config only inside the keyfunc; pinning the algorithm
+// reads it up front, so an unloaded config must be an error, not a panic.
+func TestUnloadedConfigReturnsError(t *testing.T) {
+	saved := Config
+	Config = nil
+	t.Cleanup(func() { Config = saved })
+
+	if _, err := Decode(""); !errors.Is(err, ErrConfigNotLoaded) {
+		t.Errorf("Decode: err = %v, want ErrConfigNotLoaded", err)
+	}
+	tok := "Bearer x"
+	if _, err := ValidateAccessToken(&tok, nil); !errors.Is(err, ErrConfigNotLoaded) {
+		t.Errorf("ValidateAccessToken: err = %v, want ErrConfigNotLoaded", err)
+	}
+	if _, _, err := Encode(testUser{id: "1"}, AccessToken, true, "ua", "j", "p"); !errors.Is(err, ErrConfigNotLoaded) {
+		t.Errorf("Encode: err = %v, want ErrConfigNotLoaded", err)
+	}
+}

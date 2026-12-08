@@ -34,6 +34,10 @@ func Encode(
 	jti string,
 	pti string,
 ) (string, string, error) {
+	if Config == nil {
+		return "", "", ErrConfigNotLoaded
+	}
+
 	if jti == "" || pti == "" {
 		return "", "", ErrEmptyTokenIdentifier
 	}

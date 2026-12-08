@@ -129,6 +129,7 @@ Logout: call `Revoke` with either token of the pair; it blacklists that token's 
 | `ErrBlacklistUnavailable` | 503: the store could not be read or written; validation fails closed |
 | `ErrBlacklistNotConfigured` | 500: no driver configured (startup bug) |
 | `ErrEmptyTokenIdentifier` | 500: caller bug in `Encode` |
+| `ErrConfigNotLoaded` | 500: `LoadJWTConfig` was never called |
 
 Compare with `errors.Is`; store errors are wrapped.
 
